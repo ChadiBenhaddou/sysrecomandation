@@ -12,7 +12,7 @@ docker compose up --build -d
 
 Aucune migration de base supplémentaire. Le port 8013, PostgreSQL 17, MinIO, les contenus et les interactions existantes sont conservés. La première construction de l’API installe aussi PyTorch CPU et Sentence Transformers : elle est plus volumineuse que les versions précédentes.
 
-Se connecter comme administrateur puis ouvrir **Administration → Algorithmes**. Le menu classe les méthodes par familles. Les cinq variantes demandées sont dans **Basés sur le contenu**. Les familles **Collaboratifs**, **Filtres et règles** et **Hybrides** sont présentes mais explicitement vides. Les anciennes méthodes restent dans **Références**.
+Se connecter comme administrateur puis ouvrir **Administration → Algorithmes**. Le menu classe les méthodes par familles. Les variantes lexicales et sémantiques sont dans **Basés sur le contenu**. Quatre méthodes collaboratives sont également disponibles ; les filtres/règles et hybrides contenu-collaboratif sont encore à implémenter. Les anciennes méthodes restent dans **Références**.
 
 Chaque fiche contient l’explication, les étapes, la formule, les limites, le code exact lu depuis le serveur et un essai sur le catalogue actif. Les fichiers communs sont également consultables, pas seulement le petit module qui les appelle. Le code est en lecture seule ; aucune exécution de code fourni par l’administrateur.
 
@@ -107,6 +107,16 @@ Pour ajouter une méthode : créer une classe avec `rank(context, limit, paramet
 - POST /admin/semantic-model/prepare et GET /admin/semantic-model : préparation et état, administrateur uniquement.
 
 Les tests vérifient les cinq chemins de classement, le vocabulaire absent, les profils/candidats vides, l’invalidation après modification des textes, la diversification MMR, les extrêmes des poids, les permissions et l’exclusion des archives/brouillons. Les tests unitaires sémantiques utilisent un encodeur contrôlé, sans télécharger de modèle. Une vérification d’intégration avec le vrai modèle est distincte de ces tests et nécessite les dépendances sémantiques et son cache.
+
+## Méthodes collaboratives
+
+Les identifiants `user_cf`, `item_cf`, `svd` et `bpr` sont désormais enregistrés comme méthodes exécutables dans la même interface `rank(context, limit, parameters)`. Ils utilisent une matrice CSR assemblée depuis les ressources visibles et des signaux agrégés : lecture réellement démarrée (poids 0,5), heartbeat (1), fin (1,5), favori ou retour utile (au moins 2). Les répétitions d’événements sont plafonnées. Les pauses, déplacements et téléchargements ne sont pas des préférences positives. Les ressources déjà consommées par l’apprenant sont retirées du résultat.
+
+User-CF et Item-CF calculent des voisinages cosinus ; SVD apprend une projection `TruncatedSVD` de la matrice implicite ; BPR optimise des paires positive / non observée avec des facteurs latents et une graine fixe. Scores et variance expliquée sont des diagnostics de classement, pas des probabilités. La matrice est creuse dans les méthodes CF/SVD. Les calculs sont bornés par le catalogue actif de 5000 ressources ; BPR revient à la popularité si la matrice dépasse 2000 utilisateurs, 1000 ressources ou 200000 mises à jour. Un historique insuffisant, une ligne sans voisin positif ou un utilisateur nouveau déclenche également un repli déclaré vers la popularité.
+
+Ces implémentations sont des modèles pédagogiques synchrones destinés au catalogue pilote. La factorisation et BPR doivent être pré-entraînés hors requête avant une exploitation sur un volume industriel ; l’architecture ne fournit pas encore de file de travaux, de stockage de snapshots entraînés ou de cycle de publication de modèles. La route standard de recommandation utilise les hyperparamètres validés et enregistrés dans le registre. Les algorithmes plus avancés du programme, comme Two-Tower, LightGCN, modèles séquentiels ou bandits adaptatifs, ne sont pas présentés comme implémentés.
+
+Le contrat commun et les nouvelles méthodes ont des tests unitaires de classement, d’exclusion de ressources vues et de repli cold-start. La matrice de démonstration des tests est déterministe et n’est pas utilisée comme preuve de qualité produit.
 
 Une vérification CPU a également été effectuée avec le vrai modèle à la révision figée : embeddings, embeddings + MMR et fusion + MMR ont retrouvé un contenu sur un gâteau pour le profil « recettes de cuisine », sans recouvrement lexical exploitable par TF-IDF. C’est une vérification de fonctionnement sur un petit exemple, pas une mesure générale de qualité.
 

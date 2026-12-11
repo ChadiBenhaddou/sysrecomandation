@@ -3,10 +3,19 @@ from datetime import timedelta
 from uuid import uuid4
 
 from sqlalchemy import select
+from test_api import client, make_event
 
 from app.data_policy import scheduled_purge
-from app.db import AuthSession, Event, Feedback, IngestionRecord, LearningSession, Resource, User, now
-from test_api import client, make_event
+from app.db import (
+    AuthSession,
+    Event,
+    Feedback,
+    IngestionRecord,
+    LearningSession,
+    Resource,
+    User,
+    now,
+)
 
 
 def promote(client):
@@ -141,6 +150,7 @@ def test_quality_sequence_and_clock_skew(client):
 
 def test_completion_threshold_resume_and_repeated_playback():
     from types import SimpleNamespace
+
     from app.analytics_metrics import learner_metrics
     events = [SimpleNamespace(event_type='heartbeat', payload={'from_seconds':0, 'to_seconds':60}), SimpleNamespace(event_type='heartbeat', payload={'from_seconds':60, 'to_seconds':108}), SimpleNamespace(event_type='seek', payload={'from_seconds':108, 'to_seconds':0, 'reason':'resume'})]
     result = learner_metrics(events, 120)
@@ -154,6 +164,7 @@ def test_completion_threshold_resume_and_repeated_playback():
 
 def test_backward_seek_inside_one_segment_is_not_counted_as_skip():
     from types import SimpleNamespace
+
     from app.analytics_metrics import heatmap
     events = [SimpleNamespace(user_id='one', event_type='seek', payload={'from_seconds':17, 'to_seconds':12, 'reason':'user'}), SimpleNamespace(user_id='one', event_type='seek', payload={'from_seconds':0, 'to_seconds':20, 'reason':'resume'})]
     assert all(segment['skipped_learners'] == 0 for segment in heatmap(events, 20)['bins'])

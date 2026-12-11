@@ -79,8 +79,9 @@ def install_admin(app, db_session, current_user):
 
     @app.post('/admin/learners', status_code=201)
     def create_learner(data: LearnerInput, user=Depends(admin), db=Depends(db_session)):
-        from .main import passwords
         from sqlalchemy.exc import IntegrityError
+
+        from .main import passwords
         row = User(id=str(uuid.uuid4()), email=data.email.lower(), password_hash=passwords.hash(data.password), interests=[], role='learner')
         db.add(row)
         try:

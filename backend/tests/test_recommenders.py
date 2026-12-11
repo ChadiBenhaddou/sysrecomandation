@@ -3,14 +3,14 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from sqlalchemy import select
+from test_api import client
 
 from app.db import User
+from app.recommenders import semantic
 from app.recommenders.base import ModelUnavailable
 from app.recommenders.mmr import select_mmr
 from app.recommenders.registry import REGISTRY
 from app.recommenders.service import recommend
-from app.recommenders import semantic
-from test_api import client
 
 
 def resources():
@@ -87,6 +87,19 @@ def test_model_missing_is_not_silently_replaced(monkeypatch):
     for id_ in ['embeddings','embeddings_mmr','hybrid_content_mmr']:
         with pytest.raises(ModelUnavailable):
             recommend(id_,resources(),['recommandation'],{},2)
+
+
+@pytest.mark.parametrize('algorithm', ['user_cf', 'item_cf', 'svd', 'bpr'])
+def test_collaborative_models_rank_held_out_items_and_fallback(algorithm):
+    data = resources()
+    ids = ('u1', 'u2', 'target')
+    matrix = ((1, 1, 0), (1, 0, 1), (1, 0, 0))
+    ranked = recommend(algorithm, data, [], {}, 2, user_ids=ids, interactions=matrix, target_user='target', seen=(0,))
+    assert ranked['effective_algorithm'] == algorithm
+    assert all(item.id != 'a' for item, _ in ranked['ranked'])
+    cold = recommend(algorithm, data, [], {'c': 4}, 2)
+    assert cold['effective_algorithm'] == 'popular'
+    assert cold['fallback']
 
 
 def test_admin_catalogue_sources_parameters_and_permissions(client,fake_encoder):

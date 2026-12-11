@@ -38,8 +38,8 @@ class Encoder:
 
     def _load(self):
         try:
-            from sentence_transformers import SentenceTransformer
             import torch
+            from sentence_transformers import SentenceTransformer
             torch.set_num_threads(max(1, min(8, int(os.getenv('EMBEDDING_THREADS', '2')))))
             options = dict(device='cpu', revision=MODEL_REVISION, trust_remote_code=False)
             try:

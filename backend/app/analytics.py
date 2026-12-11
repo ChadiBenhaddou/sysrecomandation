@@ -9,7 +9,16 @@ from sqlalchemy import delete, select
 
 from .analytics_metrics import heatmap, learner_metrics, quality, video_summary
 from .data_policy import policy, pseudonym, purge
-from .db import AuthSession, Event, Feedback, IngestionRecord, LearningSession, Resource, User, now
+from .db import (
+    AuthSession,
+    Event,
+    Feedback,
+    IngestionRecord,
+    LearningSession,
+    Resource,
+    User,
+    now,
+)
 
 
 class PolicyInput(BaseModel):

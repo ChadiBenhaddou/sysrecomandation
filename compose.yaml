@@ -31,6 +31,7 @@ services:
       no_proxy: minio,db,localhost,127.0.0.1,${NO_PROXY:-}
       DEMO_EMAIL: ${DEMO_EMAIL:-}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      SEED_CATALOG: ${SEED_CATALOG:-true}
     volumes:
       - model_cache:/app/model-cache
     depends_on:

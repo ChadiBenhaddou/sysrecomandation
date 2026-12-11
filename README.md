@@ -1,119 +1,143 @@
-# Learning Recsys Lab — proposition de MVP
+# Learning Recsys Lab
 
-Plateforme pédagogique de vidéos et de fichiers pour expérimenter des systèmes de recommandation. Équipe : 5 ingénieurs. Planning indicatif : 4 semaines, à ajuster selon la disponibilité de l’équipe.
+An educational platform for exploring recommendation systems through courses, learning resources, video progress, personalized recommendations, and an interactive algorithms lab.
 
-**Statut : version 0.4 : algorithmes de contenu modulaires.** Connexion de démonstration, catalogue, lecteur instrumenté, progression, favoris et premiers classements. Les sections ci-dessous décrivent la cible complète du MVP, pas uniquement ce qui est déjà implémenté.
+This repository extends an existing React and FastAPI application. It keeps the PostgreSQL and MinIO architecture, Alembic migrations, private media storage, and existing learner and administrator workflows.
 
-Le tableau de bord, les exports pseudonymisés et la politique de conservation sont accessibles dans Administration → Analyse des interactions. Voir [le guide de la version 0.3](docs/ANALYTICS.md).
+## Run with Docker Compose
 
-Les cinq nouvelles variantes TF-IDF/embeddings/MMR sont consultables et testables dans Administration → Algorithmes. Voir [le guide des algorithmes](docs/ALGORITHMS.md).
+Requirements: Docker Engine with the Compose plugin, and network access to download container images and build dependencies on the first run.
 
-## Lancer la version actuelle
+From the repository root:
 
 ```sh
-cp .env.example .env
+# Create this only if you do not already have a local .env file.
+test -f .env || cp .env.example .env
+```
+
+Set private values for `POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, and `S3_SECRET_KEY` in `.env` before sharing the environment. Keep `.env` local and do not commit it.
+
+Start the services:
+
+```sh
 docker compose up --build
 ```
 
-Ouvrir http://localhost:8013 et utiliser les identifiants définis dans `.env`. Consultez [le guide de développement](docs/DEVELOPMENT.md) pour le démarrage sans Docker, les tests et les limites de cette version. L’administration permet désormais d’importer vos MP4/PDF dans MinIO privé. Voir [la mise à jour depuis v0.1](docs/UPGRADE.md).
+Open [http://localhost:8013](http://localhost:8013). The web port can be changed with `WEB_PORT` in `.env`. Sign in as the administrator configured by `ADMIN_EMAIL` and `ADMIN_PASSWORD`. A learner account is created from `DEMO_EMAIL` and `DEMO_PASSWORD` when those values are set; administrators can also create learner accounts in the Administration panel.
 
-## Objectif
+To stop the services, press `Ctrl+C`. To start them in the background, use `docker compose up --build -d`; then use `docker compose logs -f` to inspect logs and `docker compose down` to stop the services. **Do not use `docker compose down -v`** unless you intend to delete the PostgreSQL, MinIO, and model-cache volumes.
 
-Permettre à un apprenant de consulter des ressources, reprendre une vidéo et recevoir des recommandations. Permettre à l’équipe d’étudier si les interactions vidéo améliorent les recommandations par rapport aux clics seuls.
+The first build may take a while. The API image includes CPU PyTorch and Sentence Transformers by default. To omit those optional semantic dependencies on a machine with limited disk or memory, set `INSTALL_SEMANTIC=false` in `.env` and rebuild. Embedding-based algorithms will then be unavailable. Preparing the semantic model in Administration requires a separate model download.
 
-## Périmètre de la première version
+## What works today
 
-| Fonction | Critère de validation |
-|---|---|
-| Comptes apprenant et administrateur | Connexion, déconnexion et contrôle des permissions côté API ; inscription sur invitation pour le pilote |
-| Profil | Centres d’intérêt et niveau modifiables ; solution de repli si profil vide |
-| Catalogue | Recherche par titre, filtres thème/niveau/type, pagination |
-| Administration | Créer et modifier des cours et ressources ; archiver une ressource sans casser l’historique |
-| Ressources | Vidéos MP4 et fichiers PDF ; métadonnées, limites de taille, contrôle du type et accès autorisé |
-| Lecture vidéo | Play/pause, déplacement, vitesse, reprise à la dernière position et progression |
-| Interactions | Collecte fiable des événements, sans doublons lors des réessais |
-| Retour explicite | Favori, utile/pas utile ; quelques quiz courts facultatifs pour explorer la compréhension |
-| Recommandations | Liste « Pour vous », modèles interchangeables, impressions et clics attribuables |
-| Analyse | Tableau de bord de couverture vidéo, passages revus, abandons et résultats des modèles |
-| Données de recherche | Export pseudonymisé réservé à l’administrateur, sans adresse e-mail |
+### Learner experience
 
-Hors périmètre : paiements, chat, certificats, application mobile native, transcodage adaptatif et entraînement en temps réel.
+- Sign in, edit declared interests, search and filter the available resource catalogue.
+- Receive course-resource recommendations from the actual backend recommendation service.
+- Open video and PDF resources, resume video playback, track viewed coverage, and save favorites or useful/not-yet feedback.
+- Explore 14 curriculum chapters and 42 lesson outlines covering foundations through production. Lesson descriptions include objectives, exercises, and suggested readings; video entries are clearly marked as educator placeholders.
+- Browse the Algorithms Lab to see registered methods and run a selected recommender against the current catalogue.
 
-## Parcours principal
+The curriculum outlines currently live in frontend code. They are not yet database-backed lessons, and lesson-by-lesson completion is not tracked.
 
-1. L’apprenant se connecte et renseigne ses intérêts.
-2. Il consulte le catalogue ou les recommandations.
-3. Il ouvre une vidéo ou télécharge un fichier.
-4. Ses interactions sont enregistrées ; il peut reprendre sa vidéo plus tard.
-5. Un traitement calcule les indicateurs et actualise les recommandations.
-6. L’équipe compare les modèles sur les mêmes données et consulte les résultats.
+### Algorithms currently registered
 
-## Stack et architecture
+- **Content and baseline:** popularity, legacy lexical similarity, TF-IDF, and a second TF-IDF demonstrator variant.
+- **Diversification and semantic content:** TF-IDF + MMR, Sentence Transformers embeddings, embeddings + MMR, and TF-IDF/embedding fusion + MMR.
+- **Collaborative:** user-based CF, item-based CF, truncated SVD, and BPR.
 
-- Frontend : React, TypeScript, Vite et lecteur vidéo HTML5.
-- Backend : FastAPI, SQLAlchemy et Alembic.
-- Base : PostgreSQL pour les comptes, contenus, événements et expériences.
-- Fichiers : stockage privé compatible S3 ; URLs temporaires après vérification des droits. MinIO possible en développement.
-- Recommandation : Python, pandas et scikit-learn dans le même backend ; scripts de calcul hors requête HTTP.
-- Développement : Docker Compose ; CI GitHub Actions pour lint, tests backend et compilation frontend.
+Collaborative methods use substantial playback events and positive feedback, not pauses or seeks. New users and sparse histories fall back to popularity. SVD and BPR are bounded educational implementations that train synchronously on the pilot data; an offline training and model-publication workflow is still needed for production-scale use. Embedding-based methods require an administrator to prepare the configured model before they become available.
 
-Flux : navigateur → API FastAPI → PostgreSQL. Le navigateur lit les médias via une URL temporaire du stockage. Un script Python exploite les événements et publie les caractéristiques et versions des modèles. Aucun microservice nécessaire.
+Neural Collaborative Filtering, Two-Tower, sequential, graph/LightGCN, bandit, and context-aware recommenders are **not implemented**. The registry’s filtering/rules and collaborative hybrid families also remain incomplete. The curriculum discusses these topics, but the app does not claim they are working algorithms.
 
-## Modèle de données proposé
+### Administration
 
-| Table | Rôle |
-|---|---|
-| users, profiles | Identité, rôle, intérêts et niveau ; séparation de l’identité et des identifiants analytiques |
-| courses, resources | Organisation, type, description, thème, niveau, tags, durée, clé de stockage, statut |
-| learning_sessions | Sessions de consultation, utilisateur, ressource et dates |
-| interaction_events | Événements bruts versionnés, positions, horodatages et identifiants uniques |
-| resource_progress | Dernière position et couverture des portions visionnées par utilisateur/ressource |
-| feedback | Favoris et appréciations explicites |
-| recommendation_requests, recommendation_items | Modèle/version, candidats présentés, rang, contexte et impression visible |
-| experiment_assignments | Affectation stable utilisateur/expérience, lorsque la comparaison en ligne est activée |
-| feature_snapshots, evaluation_runs | Caractéristiques calculées, date de coupure, paramètres et résultats reproductibles |
+- Create and edit courses and resources, archive content, and create learner accounts.
+- Upload MP4 and PDF files to private MinIO storage. Access is authorized by the API using temporary signed URLs.
+- Inspect recommendation algorithm details and sources, preview methods, and prepare the semantic model.
+- View interaction analytics, manage retention settings, and export pseudonymized data.
 
-Pour le MVP, conserver les événements dans PostgreSQL avec index sur utilisateur/date et ressource/date ; dédupliquer par event_id. Mesurer le volume avant de prévoir du partitionnement.
+## Local development without Docker
 
-## API proposée
+The backend can use SQLite for local development. Private uploads require a compatible S3/MinIO service and the storage settings in `.env.example`.
 
-| Méthode et route | Usage |
-|---|---|
-| POST /auth/login, POST /auth/logout | Session via cookie HttpOnly, Secure en production ; protection CSRF des mutations |
-| GET /me, PATCH /me/profile | Profil de l’utilisateur connecté |
-| GET /courses, GET /resources | Catalogue filtré et paginé |
-| GET /resources/{id} | Détail et progression |
-| GET /resources/{id}/access-url | Accès temporaire au fichier après autorisation |
-| POST /admin/resources | Création et métadonnées ; routes complémentaires de modification/archivage |
-| POST /admin/uploads | Upload contrôlé par l’administrateur |
-| POST /events/batch | Lot d’événements validés et dédupliqués |
-| PUT /resources/{id}/feedback | Avis de l’apprenant |
-| GET /recommendations | Liste ordonnée avec request_id, modèle/version et identifiant par élément |
-| GET /admin/analytics | Indicateurs agrégés |
-| GET /admin/exports | Export pseudonymisé et borné dans le temps |
+Backend (Python 3.12):
 
-## Algorithmes et expérimentation
+```sh
+cd backend
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements-dev.txt
+export DEMO_EMAIL=learner@example.com
+export DEMO_PASSWORD='choose-a-long-local-password'
+export ADMIN_EMAIL=admin@example.com
+export ADMIN_PASSWORD='choose-another-long-password'
+uvicorn app.main:app --reload --host 127.0.0.1
+```
 
-Interface commune : `recommend(user_id, limit, context) -> ranked_items`. Le serveur choisit le modèle ; l’apprenant ne peut pas imposer une variante arbitraire.
+In a second terminal, install and start the frontend (Node.js 22+):
 
-1. Référence aléatoire avec graine enregistrée et référence de popularité.
-2. Similarité de contenu : TF-IDF sur titre/description/tags, intérêts déclarés et historique.
-3. Variante enrichie par couverture vidéo, répétitions et retours explicites, avec pondérations documentées et versionnées.
-4. Filtrage collaboratif ou hybride en extension si les interactions sont assez nombreuses.
+```sh
+cd frontend
+npm ci
+npm run dev
+```
 
-Comparer les variantes avec et sans signaux vidéo en gardant les mêmes candidats, dates de coupure et règles d’exclusion. Prévoir un repli populaire/par intérêts pour les nouveaux utilisateurs et des contenus récents pour les nouvelles ressources. Éviter de surpondérer mécaniquement le nombre de pauses ou de retours arrière.
+Open the URL printed by Vite, usually [http://localhost:5173](http://localhost:5173). Vite proxies `/api` requests to the backend on port 8000. The API documentation is available at [http://localhost:8000/docs](http://localhost:8000/docs). In the Compose setup, use [http://localhost:8013/api/docs](http://localhost:8013/api/docs).
 
-Évaluation hors ligne : découpage temporel entraînement/validation/test ; toutes les caractéristiques de popularité et d’engagement sont calculées avant la coupure. Définir à l’avance un résultat pertinent (par exemple retour « utile » ou consultation substantielle), puis mesurer Precision@K, Recall@K, NDCG@K, couverture du catalogue et diversité. Consigner les limites liées aux contenus jamais exposés.
+## Tests and build
 
-Évaluation en ligne exploratoire : clics / impressions visibles, complétions par ouverture et retours utiles. Affectation stable et attribution par request_id. Avec peu d’apprenants, présenter des résultats descriptifs, sans affirmer une supériorité statistique. Les données synthétiques servent à tester les traitements, pas à prouver la qualité pédagogique.
+Backend:
 
-## Conditions de réussite du pilote
+```sh
+cd backend
+python -m pytest -q
+```
 
-- Un apprenant peut suivre le parcours complet avec des médias de test autorisés.
-- Deux modèles au minimum sont comparables avec une configuration reproductible.
-- Les événements vidéo sont persistés, dédupliqués et correctement attribués.
-- La couverture ne confond pas portions sautées, répétitions et temps de lecture.
-- Un apprenant ne peut lire ni les événements ni les fichiers privés d’un autre compte.
-- Les exports et journaux ne contiennent pas de secrets ni d’identité directement reconnaissable.
+Frontend:
 
-Voir [le contrat de collecte](docs/EVENTS.md) et [le backlog](docs/BACKLOG.md).
+```sh
+cd frontend
+npm test
+npm run build
+```
+
+## Architecture
+
+| Area | Technology |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite |
+| API | Python, FastAPI, SQLAlchemy |
+| Database | PostgreSQL in Compose; SQLite for local development |
+| Migrations | Alembic, run by the API on startup |
+| Private media | MinIO, accessed through temporary signed URLs |
+| Recommendation | Modular Python algorithms using scikit-learn, NumPy, and SciPy |
+| Runtime | Docker Compose |
+
+Useful project locations:
+
+```text
+backend/app/                 FastAPI application and database models
+backend/app/recommenders/    Recommendation interface, registry, and algorithms
+backend/app/data/            Seed catalogue data
+backend/tests/               Backend tests
+frontend/src/                Learner UI, administrator UI, player, and curriculum
+frontend/tests/              Frontend tests
+docs/                        Development, events, analytics, algorithm, and curriculum guides
+compose.yaml                 PostgreSQL, API, MinIO, and web services
+```
+
+## Documentation
+
+- [Development and local setup](docs/DEVELOPMENT.md)
+- [Recommendation algorithms](docs/ALGORITHMS.md)
+- [Curriculum scope and current limitations](docs/CURRICULUM.md)
+- [Video event contract](docs/EVENTS.md)
+- [Analytics and data handling](docs/ANALYTICS.md)
+- [Upgrade notes](docs/UPGRADE.md)
+- [Project backlog](docs/BACKLOG.md)
+
+## Pilot limitations
+
+This is an educational pilot, not a production deployment recipe. The app does not yet provide persistent lesson management/progress, catalog pagination, an offline model-training pipeline, or all advanced algorithm families in the curriculum. Review authentication, HTTPS, secrets, media uploads, data-retention policy, backups, and access controls before exposing it beyond a trusted local environment.

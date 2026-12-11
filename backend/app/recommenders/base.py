@@ -8,6 +8,10 @@ class Context:
     documents: tuple[str, ...]
     profile: str
     popularity: tuple[int, ...]
+    user_ids: tuple[str, ...] = ()
+    interactions: object = ()
+    target_user: str | None = None
+    seen: tuple[int, ...] = ()
 
 
 @dataclass

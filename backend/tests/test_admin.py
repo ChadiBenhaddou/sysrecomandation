@@ -3,8 +3,8 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, select, text
-
 from test_api import client
+
 from app.db import User
 from app.migrate import migrate
 

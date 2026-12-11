@@ -8,7 +8,15 @@ from datetime import timedelta
 from sqlalchemy import delete, func, select
 from starlette.concurrency import run_in_threadpool
 
-from .db import AuthSession, DataPolicy, Event, Feedback, IngestionRecord, LearningSession, now
+from .db import (
+    AuthSession,
+    DataPolicy,
+    Event,
+    Feedback,
+    IngestionRecord,
+    LearningSession,
+    now,
+)
 
 
 def policy(db):

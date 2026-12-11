@@ -1,8 +1,10 @@
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
+from scipy.sparse import coo_matrix
+from collections import defaultdict
 
-from .db import Event, Resource
+from .db import Event, Feedback, Resource
 from .recommenders.base import ModelUnavailable
 from .recommenders.registry import FAMILIES, REGISTRY, describe
 from .recommenders.semantic import encoder
@@ -28,13 +30,54 @@ def install_recommenders(app, db_session, current_user, visible, public_resource
             raise HTTPException(403, 'Accès administrateur requis')
         return user
 
-    def run(id_, interests, limit, parameters, db):
+    def run(id_, interests, limit, parameters, db, target_user=None):
         if id_ not in REGISTRY:
             raise HTTPException(404, 'Algorithme inconnu')
         resources = list(db.scalars(select(Resource).where(*visible()).limit(5001)))
-        counts = dict(db.execute(select(Event.resource_id, func.count(func.distinct(Event.user_id))).group_by(Event.resource_id)).all())
+        popularity_users = defaultdict(set)
+        for uid, rid in db.execute(select(Event.user_id, Event.resource_id).where(Event.event_type.in_(['playing', 'heartbeat', 'ended'])).distinct()).all():
+            popularity_users[rid].add(uid)
+        for uid, rid in db.execute(select(Feedback.user_id, Feedback.resource_id).where((Feedback.favorite.is_(True)) | (Feedback.useful.is_(True))).distinct()).all():
+            popularity_users[rid].add(uid)
+        counts = {rid: len(users) for rid, users in popularity_users.items()}
+        seen = []
+        resource_positions = {resource.id: index for index, resource in enumerate(sorted(resources, key=lambda r: r.id))}
+        if target_user:
+            seen_ids = {rid for (rid,) in db.execute(select(Event.resource_id).where(
+                Event.user_id == target_user, Event.event_type.in_(['playing', 'heartbeat', 'ended'])
+            ).distinct()).all()}
+            seen_ids.update(rid for (rid,) in db.execute(select(Feedback.resource_id).where(
+                Feedback.user_id == target_user, (Feedback.favorite.is_(True)) | (Feedback.useful.is_(True))
+            )).all())
+            seen = [resource_positions[rid] for rid in seen_ids if rid in resource_positions]
         try:
-            result = recommend(id_, resources, interests, counts, limit, parameters)
+            user_ids = []
+            matrix = []
+            if target_user and id_ in {'user_cf', 'item_cf', 'svd', 'bpr'}:
+                # Ignore pauses/seeks; only actual playback or explicit positive feedback
+                # contributes. Aggregate repeated telemetry into bounded preference weights.
+                rows = db.execute(select(Event.user_id, Event.resource_id, Event.event_type, func.count()).where(
+                    Event.event_type.in_(['playing', 'heartbeat', 'ended'])
+                ).group_by(Event.user_id, Event.resource_id, Event.event_type).limit(100000)).all()
+                weights = {}
+                for uid, rid, event_type, count in rows:
+                    weight = {'playing': 0.5, 'heartbeat': 1.0, 'ended': 1.5}[event_type]
+                    key = (uid, rid)
+                    weights[key] = min(3.0, weights.get(key, 0) + weight * min(count, 2))
+                for uid, rid, favorite, useful in db.execute(select(Feedback.user_id, Feedback.resource_id, Feedback.favorite, Feedback.useful)).all():
+                    if favorite or useful is True:
+                        weights[(uid, rid)] = max(weights.get((uid, rid), 0), 2.0)
+                user_ids = sorted({uid for uid, _ in weights} | {target_user})
+                user_positions = {uid: index for index, uid in enumerate(user_ids)}
+                matrix_rows, matrix_cols, matrix_values = [], [], []
+                for (uid, rid), weight in weights.items():
+                    if rid in resource_positions:
+                        matrix_rows.append(user_positions[uid])
+                        matrix_cols.append(resource_positions[rid])
+                        matrix_values.append(weight)
+                matrix = coo_matrix((matrix_values, (matrix_rows, matrix_cols)), shape=(len(user_ids), len(resource_positions))).tocsr()
+            result = recommend(id_, resources, interests, counts, limit, parameters,
+                               user_ids=user_ids, interactions=matrix, target_user=target_user, seen=seen)
         except ModelUnavailable as error:
             raise HTTPException(503, str(error))
         except ValueError as error:
@@ -49,7 +92,7 @@ def install_recommenders(app, db_session, current_user, visible, public_resource
 
     @app.get('/recommendations')
     def recommendations(algorithm: str = 'tfidf', limit: int = Query(6, ge=1, le=20), user=Depends(current_user), db=Depends(db_session)):
-        return run(algorithm, user.interests, limit, {}, db)
+        return run(algorithm, user.interests, limit, {}, db, user.id)
 
     @app.get('/admin/algorithms')
     def catalogue(user=Depends(admin)):

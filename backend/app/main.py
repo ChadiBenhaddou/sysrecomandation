@@ -9,20 +9,31 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pwdlib import PasswordHash
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from .db import AuthSession, Course, Event, Feedback, IngestionRecord, LearningSession, Resource, User, database, now
-from .metrics import coverage
-from .seed import seed
-from .migrate import migrate
 from .admin import install_admin
-from .storage import get_storage
 from .analytics import install_analytics
-from .recommender_routes import install_recommenders
 from .data_policy import policy, retention_loop
+from .db import (
+    AuthSession,
+    Course,
+    Event,
+    Feedback,
+    IngestionRecord,
+    LearningSession,
+    Resource,
+    User,
+    database,
+    now,
+)
+from .metrics import coverage
+from .migrate import migrate
+from .recommender_routes import install_recommenders
+from .seed import seed
+from .storage import get_storage
 
 passwords = PasswordHash.recommended()
 dummy_hash = passwords.hash('invalid-password-placeholder')
